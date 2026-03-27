@@ -2,7 +2,13 @@ import pickle
 import streamlit as st
 import requests
 import pandas as pd
+import gdown
+import os
 
+if not os.path.exists("similarity.pkl"):
+    url = "https://drive.google.com/file/d/1NKP9eNUm9W-hoYpbEspYdNG16_Pu3hNV/view?usp=sharing"
+    gdown.download(url, "similarity.pkl", quiet=False)
+    
 def fetch_poster(movie_id):
     """Fetches the movie poster URL from TMDB API."""
     url = "https://api.themoviedb.org/3/movie/{}?api_key=97fe2b95036aff6e1dd40cbcd3e0689b&language=en-US".format(movie_id)
