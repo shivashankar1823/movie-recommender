@@ -1,54 +1,87 @@
-import streamlit as st
 import pickle
+import streamlit as st
 import requests
+import pandas as pd
 
-# Load data
-movies = pickle.load(open('artificats/movie_list.pkl', 'rb'))
-similarity = pickle.load(open('artificats/similarity.pkl', 'rb'))
+def fetch_poster(movie_id):
+    """Fetches the movie poster URL from TMDB API."""
+    url = "https://api.themoviedb.org/3/movie/{}?api_key=97fe2b95036aff6e1dd40cbcd3e0689b&language=en-US".format(movie_id)
+    try:
+        data = requests.get(url)
+        data.raise_for_status()  # Raise an exception for bad status codes
+        data = data.json()
+        poster_path = data.get('poster_path')
+        if poster_path:
+            full_path = "https://image.tmdb.org/t/p/w500/" + poster_path
+            return full_path
+    except requests.exceptions.RequestException as e:
+        st.error(f"Error fetching poster: {e}")
+    # Return a placeholder if the poster is not found or an error occurs
+    return "https://placehold.co/500x750/333/FFFFFF?text=No+Poster"
 
-API_KEY = "97c6a18d"
 
-# Fetch poster using OMDb
-def fetch_poster(movie_name):
-    url = f"http://www.omdbapi.com/?t={movie_name}&apikey={API_KEY}"
-    data = requests.get(url).json()
-    
-    if data["Response"] == "True":
-        return data["Poster"]
-    else:
-        return None
-
-# Recommendation function
 def recommend(movie):
-    index = movies[movies['title'] == movie].index[0]
-    distances = similarity[index]
+    """Recommends 5 similar movies based on the selected movie."""
+    try:
+        index = movies[movies['title'] == movie].index[0]
+    except IndexError:
+        st.error("Movie not found in the dataset. Please select another one.")
+        return [], [], [], []
+        
+    distances = sorted(list(enumerate(similarity[index])), reverse=True, key=lambda x: x[1])
     
-    movie_list = sorted(list(enumerate(distances)), reverse=True, key=lambda x: x[1])[1:6]
-    
-    recommended_movies = []
-    posters = []
-    
-    for i in movie_list:
-        movie_name = movies.iloc[i[0]].title
-        recommended_movies.append(movie_name)
-        posters.append(fetch_poster(movie_name))
-    
-    return recommended_movies, posters
+    recommended_movie_names = []
+    recommended_movie_posters = []
+    recommended_movie_years = []
+    recommended_movie_ratings = []
 
-# UI
-st.title("🎬 Movie Recommendation System")
+    for i in distances[1:6]:
+        # fetch the movie details
+        movie_id = movies.iloc[i[0]].movie_id
+        
+        recommended_movie_posters.append(fetch_poster(movie_id))
+        recommended_movie_names.append(movies.iloc[i[0]].title)
+        recommended_movie_years.append(movies.iloc[i[0]].year)
+        recommended_movie_ratings.append(movies.iloc[i[0]].vote_average)
 
-selected_movie = st.selectbox("Select a movie", movies['title'].values)
+    return recommended_movie_names, recommended_movie_posters, recommended_movie_years, recommended_movie_ratings
 
-if st.button("Recommend"):
-    names, posters = recommend(selected_movie)
+
+st.set_page_config(layout="wide")
+st.header('Movie Recommender System Using Machine Learning')
+
+# Load the data files
+try:
+    movies_dict = pickle.load(open('movie_list.pkl', 'rb'))
+    movies = pd.DataFrame(movies_dict)
+    similarity = pickle.load(open('similarity.pkl', 'rb'))
+except FileNotFoundError:
+    st.error("Model files not found. Please run the data processing notebook first.")
+    st.stop()
+
+
+movie_list = movies['title'].values
+selected_movie = st.selectbox(
+    "Type or select a movie from the dropdown",
+    movie_list
+)
+
+if st.button('Show Recommendation'):
+    with st.spinner('Finding recommendations...'):
+        recommended_movie_names, recommended_movie_posters, recommended_movie_years, recommended_movie_ratings = recommend(selected_movie)
     
-    col1, col2, col3, col4, col5 = st.columns(5)
-    
-    cols = [col1, col2, col3, col4, col5]
-    
-    for i in range(5):
-        with cols[i]:
-            st.text(names[i])
-            if posters[i]:
-                st.image(posters[i])
+    if recommended_movie_names:
+        cols = st.columns(5)
+        for i, col in enumerate(cols):
+            with col:
+                st.text(recommended_movie_names[i])
+                st.image(recommended_movie_posters[i])
+                # Ensure year is an integer before displaying
+                year = recommended_movie_years[i]
+                if pd.notna(year):
+                    st.caption(f"Year: {int(year)}")
+                else:
+                    st.caption("Year: N/A")
+                
+                rating = recommended_movie_ratings[i]
+                st.caption(f"Rating: {rating:.1f} ⭐")
